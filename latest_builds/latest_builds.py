@@ -169,10 +169,10 @@ def wait_for_builds(github, runs):
             try:
                 r = github.get(run_url, timeout=HTTP_TIMEOUT)
                 r.raise_for_status()
+                status = r.json()
             except requests.RequestException as e:
                 print(f"checking {build.run_url} failed, will retry: {e}")
                 continue
-            status = r.json()
             if status["status"] == "completed":
                 build.result = status["conclusion"]
                 print(f"'{build.package}' '{build.version}' for '{build.launchpad_ppa}' completed: {build.result} {build.run_url}")
