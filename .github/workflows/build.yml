@@ -1,3 +1,4 @@
+# This runs code from PyPI, so it must never be given the signing key: call it without `secrets`
 name: Build
 
 on:
@@ -15,21 +16,6 @@ on:
       DEB_VERSION:
         required: true
         type: string
-      LAUNCHPAD_PROJECT:
-        required: true
-        type: string
-      LAUNCHPAD_PPA:
-        required: true
-        type: string
-    secrets:
-      DEBSIGN_KEYID:
-        required: true
-      SIGNING_KEY:
-        required: true
-      SIGNING_PASSPHRASE:
-        required: true
-      SIGNING_OWNERTRUST:
-        required: true
 
 permissions:
   contents: read
@@ -51,26 +37,18 @@ jobs:
       - name: Install build depends
         run: ./.github/scripts/install_build_depends.sh
 
-      - name: Setup dput
-        env:
-          LAUNCHPAD_PROJECT: ${{ inputs.LAUNCHPAD_PROJECT }}
-          LAUNCHPAD_PPA: ${{ inputs.LAUNCHPAD_PPA }}
-        run: ./.github/scripts/setup_dput.sh
-
-      - name: Setup gpg
-        env:
-          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-          SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
-          SIGNING_OWNERTRUST: ${{ secrets.SIGNING_OWNERTRUST }}
-        run: ./.github/scripts/setup_gpg.sh
-
       - name: Build ${{ inputs.DEB_NAME }}
         env:
           DEB_DIST: ${{ inputs.DEB_DIST }}
           DEB_NAME: ${{ inputs.DEB_NAME }}
           DEB_RELEASE: ${{ inputs.DEB_RELEASE }}
           DEB_VERSION: ${{ inputs.DEB_VERSION }}
-          LAUNCHPAD_PROJECT: ${{ inputs.LAUNCHPAD_PROJECT }}
-          LAUNCHPAD_PPA: ${{ inputs.LAUNCHPAD_PPA }}
-          DEBSIGN_KEYID: ${{ secrets.DEBSIGN_KEYID }}
         run: ./.github/scripts/build.sh
+
+      - name: Keep the source packages for the upload job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source_packages
+          path: ~/source_packages
+          if-no-files-found: error
+          retention-days: 7

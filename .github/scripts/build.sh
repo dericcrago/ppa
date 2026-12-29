@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 
 export MAINTAINER='Ansible Community Builds <ansible-community-builds@redhat.com>'
-export DEB_SIGN_PROGRAM="gpg --pinentry-mode loopback --passphrase-file ${HOME}/signing.passphrase"
 export TARBALL_BASE_URL='https://files.pythonhosted.org/packages/source'
 
 # handle different release types better in the changelog
@@ -25,7 +24,7 @@ wget -nv -O "${DEB_NAME}"-"${DEB_VERSION}".tar.gz "${TARBALL_BASE_URL}"/"${DEB_N
 DATE=$(date -Ru)
 export DATE
 
-UPLOAD_FAILURES=0
+mkdir -p "${HOME}"/source_packages
 
 for DIST in ${DEB_DIST}; do
   export DIST
@@ -47,30 +46,9 @@ for DIST in ${DEB_DIST}; do
     wget -nv -P debian/etc/ansible https://raw.githubusercontent.com/ansible/ansible-documentation/v"${DEB_VERSION}"/examples/{ansible.cfg,hosts} || exit
   fi
 
-  debuild --no-lintian -S -k"${DEBSIGN_KEYID}" -p"${DEB_SIGN_PROGRAM}"
+  # upload.sh signs the packages, in a job of its own
+  debuild --no-lintian -S -us -uc || exit
   cd - || exit
 
-  CHANGES="${DIST}"/"${DEB_NAME}"_"${DEB_CHANGELOG_VERSION}"-"${DEB_RELEASE}"~ubuntu"${UBUNTU_VERSION}"_source.changes
-  UPLOADED=false
-  for ATTEMPT in 1 2 3 4 5 6; do
-    if dput "${LAUNCHPAD_PPA}" "${CHANGES}"; then
-      UPLOADED=true
-      break
-    fi
-    if [[ "${ATTEMPT}" -lt 6 ]]; then
-      DELAY=$((5 * ATTEMPT))
-      echo "dput: ${DIST} upload failed (attempt ${ATTEMPT}/6); retrying in ${DELAY}s"
-      sleep "${DELAY}"
-    fi
-  done
-
-  if [[ "${UPLOADED}" != true ]]; then
-    echo "ERROR: ${DIST} upload failed after 6 attempts"
-    UPLOAD_FAILURES=$((UPLOAD_FAILURES + 1))
-  fi
+  dcmd cp "${DIST}"/*_source.changes "${HOME}"/source_packages/ || exit
 done
-
-if [[ "${UPLOAD_FAILURES}" -ne 0 ]]; then
-  echo "ERROR: ${UPLOAD_FAILURES} dist(s) failed to upload after retries"
-  exit 1
-fi
