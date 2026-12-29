@@ -4,10 +4,6 @@ name: ansible
 on:
   workflow_dispatch:
     inputs:
-      DEB_ARCH:
-        default: amd64
-        required: true
-        type: string
       DEB_DIST:
         required: true
         type: string
@@ -25,15 +21,29 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: read
+
 jobs:
-  call_build_workflow:
+  build:
     uses: ./.github/workflows/build.yml
     with:
-      DEB_ARCH: ${{ github.event.inputs.DEB_ARCH }}
       DEB_DIST: ${{ github.event.inputs.DEB_DIST }}
       DEB_NAME: ${{ github.workflow }}
       DEB_RELEASE: ${{ github.event.inputs.DEB_RELEASE }}
       DEB_VERSION: ${{ github.event.inputs.DEB_VERSION }}
       LAUNCHPAD_PROJECT: ${{ github.event.inputs.LAUNCHPAD_PROJECT }}
       LAUNCHPAD_PPA: ${{ github.event.inputs.LAUNCHPAD_PPA }}
-    secrets: inherit
+
+  upload:
+    needs: build
+    uses: ./.github/workflows/upload.yml
+    with:
+      DEB_NAME: ${{ github.workflow }}
+      LAUNCHPAD_PROJECT: ${{ github.event.inputs.LAUNCHPAD_PROJECT }}
+      LAUNCHPAD_PPA: ${{ github.event.inputs.LAUNCHPAD_PPA }}
+    secrets:
+      DEBSIGN_KEYID: ${{ secrets.DEBSIGN_KEYID }}
+      SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+      SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
+      SIGNING_OWNERTRUST: ${{ secrets.SIGNING_OWNERTRUST }}

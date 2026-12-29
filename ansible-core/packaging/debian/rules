@@ -6,9 +6,12 @@
 export PYBUILD_NAME = ansible-core
 export PYBUILD_DISABLE = test
 
+# for the man pages: ansible needs a UTF-8 locale and a directory it can write to
+export LC_ALL = C.UTF-8
+export ANSIBLE_LOCAL_TEMP = $(CURDIR)/debian/tmp-ansible
+
 %:
 	dh $@ --with python3 --buildsystem=pybuild
 
-override_dh_clean:
-	dh_clean
-	rm -rf test
+execute_after_dh_auto_build:
+	python3 packaging/cli-doc/build.py man --output-dir debian/man

@@ -1,0 +1,65 @@
+name: Upload
+
+on:
+  workflow_call:
+    inputs:
+      DEB_NAME:
+        required: true
+        type: string
+      LAUNCHPAD_PROJECT:
+        required: true
+        type: string
+      LAUNCHPAD_PPA:
+        required: true
+        type: string
+    secrets:
+      DEBSIGN_KEYID:
+        required: true
+      SIGNING_KEY:
+        required: true
+      SIGNING_PASSPHRASE:
+        required: true
+      SIGNING_OWNERTRUST:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    name: Sign and upload ${{ inputs.DEB_NAME }}
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+
+      - name: Get the source packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: source_packages
+          path: ~/source_packages
+
+      - name: Install upload depends
+        run: ./.github/scripts/install_upload_depends.sh
+
+      - name: Setup dput
+        env:
+          LAUNCHPAD_PROJECT: ${{ inputs.LAUNCHPAD_PROJECT }}
+          LAUNCHPAD_PPA: ${{ inputs.LAUNCHPAD_PPA }}
+        run: ./.github/scripts/setup_dput.sh
+
+      - name: Setup gpg
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
+          SIGNING_OWNERTRUST: ${{ secrets.SIGNING_OWNERTRUST }}
+        run: ./.github/scripts/setup_gpg.sh
+
+      - name: Upload ${{ inputs.DEB_NAME }}
+        env:
+          LAUNCHPAD_PPA: ${{ inputs.LAUNCHPAD_PPA }}
+          DEBSIGN_KEYID: ${{ secrets.DEBSIGN_KEYID }}
+        run: ./.github/scripts/upload.sh

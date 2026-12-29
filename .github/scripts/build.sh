@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 
 export MAINTAINER='Ansible Community Builds <ansible-community-builds@redhat.com>'
-export DEB_SIGN_PROGRAM="gpg --pinentry-mode loopback --passphrase-file ${HOME}/signing.passphrase"
 export TARBALL_BASE_URL='https://files.pythonhosted.org/packages/source'
 
 # handle different release types better in the changelog
@@ -14,17 +13,23 @@ else
   export DEB_CHANGELOG_VERSION="${DEB_VERSION}"
 fi
 
+# Debian and Ubuntu may package the same release from a different tarball. Launchpad rejects ours if Ubuntu
+# already has one with the same name, so mark the version to keep the names apart.
+DEB_CHANGELOG_VERSION+="+pypi"
+
 rm -rf "${HOME:?}"/"${DEB_NAME:?}"
 mkdir -p "${HOME}"/"${DEB_NAME}" && cd "$_" || exit
-wget -O "${DEB_NAME}"-"${DEB_VERSION}".tar.gz "${TARBALL_BASE_URL}"/"${DEB_NAME:0:1}"/"${DEB_NAME//-/_}"/"${DEB_NAME//-/_}"-"${DEB_VERSION}".tar.gz
+wget -nv -O "${DEB_NAME}"-"${DEB_VERSION}".tar.gz "${TARBALL_BASE_URL}"/"${DEB_NAME:0:1}"/"${DEB_NAME//-/_}"/"${DEB_NAME//-/_}"-"${DEB_VERSION}".tar.gz
 
 DATE=$(date -Ru)
 export DATE
 
-UPLOAD_FAILURES=0
+mkdir -p "${HOME}"/source_packages
 
 for DIST in ${DEB_DIST}; do
   export DIST
+  UBUNTU_VERSION=$(ubuntu-distro-info --series="${DIST}" --release) || exit
+  export UBUNTU_VERSION="${UBUNTU_VERSION%% *}" # "26.04 LTS" -> "26.04"
 
   mkdir -p "${DIST}"
   tar -C "${DIST}" -xzf "${DEB_NAME}"-"${DEB_VERSION}".tar.gz --one-top-level="${DEB_NAME}"-"${DEB_VERSION}" --strip-components=1
@@ -36,58 +41,15 @@ for DIST in ${DEB_DIST}; do
   cp -a "${HOME}"/work/ppa/ppa/"${DEB_NAME}"/packaging/debian ./
   envsubst < "${HOME}"/work/ppa/ppa/"${DEB_NAME}"/packaging/templates/changelog > ./debian/changelog
 
-  # Fix setuptools < 77 PEP 639 compatibility for older Ubuntu distros like Noble
-  if [[ -f "pyproject.toml" ]]; then
-    SETUPTOOLS_VER=$(python3 -c 'import setuptools; print(setuptools.__version__.split(".")[0])' 2>/dev/null)
-    if [[ "${SETUPTOOLS_VER}" -lt 77 ]]; then
-      sed -i 's/^license = "GPL-3.0-or-later"/license = {text = "GPL-3.0-or-later"}/' pyproject.toml
-      sed -i '/^license-files = \[/,/\]/d' pyproject.toml
-    fi
-  fi
-
-  # include the examples and man1 if ansible-core
+  # include the default configuration files if ansible-core (latest_builds.py waits until this tag is there)
   if [[ "${DEB_NAME}" == "ansible-core" ]]; then
-    export DESCRIPTION='examples'
-    export ORIGIN='https://github.com/ansible/ansible-documentation'
-    wget https://github.com/ansible/ansible-documentation/archive/refs/tags/v"${DEB_VERSION}".tar.gz -O - | tar -xzvf - --strip=1 ansible-documentation-"${DEB_VERSION}"/examples/{ansible.cfg,hosts} || exit
-    envsubst < "${HOME}"/work/ppa/ppa/"${DEB_NAME}"/packaging/templates/local-patch-header > ./debian/source/local-patch-header
-    EDITOR=/bin/true dpkg-source --commit . examples
-
-    export DESCRIPTION='man1'
-    export ORIGIN='https://github.com/ansible/ansible'
-    python3 -m venv "${HOME}"/work/.venv
-    source "${HOME}"/work/.venv/bin/activate
-    pip install --requirement requirements.txt docutils
-    packaging/cli-doc/build.py man --output-dir docs/man/man1
-    deactivate
-    envsubst < "${HOME}"/work/ppa/ppa/"${DEB_NAME}"/packaging/templates/local-patch-header > ./debian/source/local-patch-header
-    EDITOR=/bin/true dpkg-source --commit . man1
+    wget -nv -P debian/etc/ansible https://raw.githubusercontent.com/ansible/ansible-documentation/v"${DEB_VERSION}"/examples/{ansible.cfg,hosts} || exit
   fi
 
-  debuild -S -k"${DEBSIGN_KEYID}" -p"${DEB_SIGN_PROGRAM}"
+  # upload.sh signs the packages, in a job of its own
+  debuild --no-lintian -S -us -uc || exit
   cd - || exit
 
-  CHANGES="${DIST}"/"${DEB_NAME}"_"${DEB_CHANGELOG_VERSION}"-"${DEB_RELEASE}"~"${DIST}"_source.changes
-  UPLOADED=false
-  for ATTEMPT in 1 2 3 4 5 6; do
-    if dput "${LAUNCHPAD_PPA}" "${CHANGES}"; then
-      UPLOADED=true
-      break
-    fi
-    if [[ "${ATTEMPT}" -lt 6 ]]; then
-      DELAY=$((5 * ATTEMPT))
-      echo "dput: ${DIST} upload failed (attempt ${ATTEMPT}/6); retrying in ${DELAY}s"
-      sleep "${DELAY}"
-    fi
-  done
-
-  if [[ "${UPLOADED}" != true ]]; then
-    echo "ERROR: ${DIST} upload failed after 6 attempts"
-    UPLOAD_FAILURES=$((UPLOAD_FAILURES + 1))
-  fi
+  "${HOME}"/work/ppa/ppa/.github/scripts/verify_package.sh "${DIST}" "${DIST}" || exit
+  dcmd cp "${DIST}"/*_source.changes "${HOME}"/source_packages/ || exit
 done
-
-if [[ "${UPLOAD_FAILURES}" -ne 0 ]]; then
-  echo "ERROR: ${UPLOAD_FAILURES} dist(s) failed to upload after retries"
-  exit 1
-fi
