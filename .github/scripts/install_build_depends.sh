@@ -7,6 +7,7 @@ sudo apt-get -y install \
     debhelper \
     devscripts \
     dh-python \
+    distro-info \
     pybuild-plugin-pyproject \
     python3 \
     python3-pip \

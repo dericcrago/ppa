@@ -14,6 +14,10 @@ else
   export DEB_CHANGELOG_VERSION="${DEB_VERSION}"
 fi
 
+# Debian and Ubuntu may package the same release from a different tarball. Launchpad rejects ours if Ubuntu
+# already has one with the same name, so mark the version to keep the names apart.
+DEB_CHANGELOG_VERSION+="+pypi"
+
 rm -rf "${HOME:?}"/"${DEB_NAME:?}"
 mkdir -p "${HOME}"/"${DEB_NAME}" && cd "$_" || exit
 wget -nv -O "${DEB_NAME}"-"${DEB_VERSION}".tar.gz "${TARBALL_BASE_URL}"/"${DEB_NAME:0:1}"/"${DEB_NAME//-/_}"/"${DEB_NAME//-/_}"-"${DEB_VERSION}".tar.gz
@@ -25,6 +29,8 @@ UPLOAD_FAILURES=0
 
 for DIST in ${DEB_DIST}; do
   export DIST
+  UBUNTU_VERSION=$(ubuntu-distro-info --series="${DIST}" --release) || exit
+  export UBUNTU_VERSION="${UBUNTU_VERSION%% *}" # "26.04 LTS" -> "26.04"
 
   mkdir -p "${DIST}"
   tar -C "${DIST}" -xzf "${DEB_NAME}"-"${DEB_VERSION}".tar.gz --one-top-level="${DEB_NAME}"-"${DEB_VERSION}" --strip-components=1
@@ -58,7 +64,7 @@ for DIST in ${DEB_DIST}; do
   debuild --no-lintian -S -k"${DEBSIGN_KEYID}" -p"${DEB_SIGN_PROGRAM}"
   cd - || exit
 
-  CHANGES="${DIST}"/"${DEB_NAME}"_"${DEB_CHANGELOG_VERSION}"-"${DEB_RELEASE}"~"${DIST}"_source.changes
+  CHANGES="${DIST}"/"${DEB_NAME}"_"${DEB_CHANGELOG_VERSION}"-"${DEB_RELEASE}"~ubuntu"${UBUNTU_VERSION}"_source.changes
   UPLOADED=false
   for ATTEMPT in 1 2 3 4 5 6; do
     if dput "${LAUNCHPAD_PPA}" "${CHANGES}"; then

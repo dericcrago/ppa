@@ -3,7 +3,7 @@ Origin: ${ORIGIN}
 Version: ${DEB_VERSION}
 Last-Update: ${DATE}
  .
- ${DEB_NAME} (${DEB_CHANGELOG_VERSION}-${DEB_RELEASE}~${DIST}) ${DIST}; urgency=low
+ ${DEB_NAME} (${DEB_CHANGELOG_VERSION}-${DEB_RELEASE}~ubuntu${UBUNTU_VERSION}) ${DIST}; urgency=low
  .
    * ${DEB_NAME} ${DEB_CHANGELOG_VERSION} release
 Author: ${MAINTAINER}
