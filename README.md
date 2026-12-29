@@ -8,21 +8,7 @@ This repo uses GitHub Actions & Workflows to generate and upload Debian & Ubuntu
 
 ### Branches
 
-Along with the `main` branch, there is currently a branch for each major Ansible release. This is due to the build differences between versions of Ansible.
-
-```
-% git branch
-  ansible-2.8
-  ansible-2.9
-  ansible-2.10
-  ansible-3
-  ansible-4
-  ansible-5
-  ansible-6
-  ansible-7
-  ansible-8
-* main
-```
+The `main` branch decides what to build. Each major Ansible release has a branch of its own, `ansible-X`, with the packaging and the workflows that build it, because the builds differ between versions of Ansible. `latest_builds/matrix.yml` lists the branches that are still being built.
 
 ### Files / Directories
 
@@ -30,6 +16,8 @@ Along with the `main` branch, there is currently a branch for each major Ansible
 (main) % tree -L 3 -a .
 .
 ├── .github
+│   ├── SECURITY.md
+│   ├── dependabot.yml
 │   └── workflows
 │       └── latest_builds.yml
 ├── LICENSE
@@ -47,19 +35,24 @@ Along with the `main` branch, there is currently a branch for each major Ansible
 ```
 
 ```
-(ansible-8) % tree -L 4 -a .
+(ansible-15) % tree -L 4 -a .
 .
 ├── .github
 │   ├── scripts
 │   │   ├── build.sh
 │   │   ├── install_build_depends.sh
+│   │   ├── install_upload_depends.sh
 │   │   ├── remove_existing_ansible.sh
 │   │   ├── setup_dput.sh
-│   │   └── setup_gpg.sh
+│   │   ├── setup_gpg.sh
+│   │   ├── upload.sh
+│   │   ├── verify_package.sh
+│   │   └── verify_package_steps.sh
 │   └── workflows
 │       ├── ansible-core.yml
 │       ├── ansible.yml
-│       └── build.yml
+│       ├── build.yml
+│       └── upload.yml
 ├── LICENSE
 ├── README.md
 ├── ansible
@@ -68,143 +61,85 @@ Along with the `main` branch, there is currently a branch for each major Ansible
 │       │   ├── control
 │       │   ├── copyright
 │       │   ├── copyright.license
+│       │   ├── py3dist-overrides
 │       │   ├── rules
 │       │   ├── rules.license
 │       │   └── source
 │       └── templates
 │           └── changelog
-├── ansible-core
-│   └── packaging
-│       ├── debian
-│       │   ├── ansible-core.dirs
-│       │   ├── ansible-core.install
-│       │   ├── control
-│       │   ├── copyright
-│       │   ├── copyright.license
-│       │   ├── rules
-│       │   ├── rules.license
-│       │   └── source
-│       └── templates
-│           └── changelog
+└── ansible-core
+    └── packaging
+        ├── debian
+        │   ├── ansible-core.dirs
+        │   ├── ansible-core.install
+        │   ├── ansible-core.manpages
+        │   ├── clean
+        │   ├── control
+        │   ├── copyright
+        │   ├── copyright.license
+        │   ├── rules
+        │   ├── rules.license
+        │   └── source
+        └── templates
+            └── changelog
 ```
 
 ## GitHub Actions / Workflows
 
-Currently, GitHub will only run `cron` scheduled workflows on the `main` branch (also note: `cron` scheduled workflows are disabled after 60 days of "inactivity"). So instead of running each of the individual branches as their own scheduled workflow, we use the `latest_builds.yml` workflow on the `main` branch to kick off builds on the other branches (via the repo `secret` `PAT` (GitHub Personal Access Token)) as necessary.
+Currently, GitHub will only run `cron` scheduled workflows on the `main` branch (also note: `cron` scheduled workflows are disabled after 60 days of "inactivity"). So instead of running each of the individual branches as their own scheduled workflow, we use the `latest_builds.yml` workflow on the `main` branch to kick off builds on the other branches as necessary. It starts them with the workflow's own `GITHUB_TOKEN` (granted `actions: write`), so no personal access token is needed.
 
-The `latest_builds.yml` workflow uses the `latest_builds/requirements.txt` file to install the required packages and then runs the `latest_builds/latest_builds.py` script. The `latest_builds/latest_builds.py` script uses the `latest_builds/matrix.yml` to compare PyPI and against the various https://launchpad.net/~ansible PPAs to see if a new build is necessary. If a new build is necessary it triggers the appropriate workflow on the appropriate branch.
+### `.github/workflows/latest_builds.yml` (`main`)
 
-### `.github/actions/{action.yml,setup.sh}`
+This runs `latest_builds/latest_builds.py`, which compares PyPI with the https://launchpad.net/~ansible PPAs in `latest_builds/matrix.yml`. Launchpad can take more than a day to publish an upload, so each run works out where every release is and takes the next step:
 
-These files take care of the common `.dput.cf` generation and gpg key setup.
+| Release | What the run does |
+| --- | --- |
+| Not uploaded | Builds and uploads it with the workflows below, and checks that Launchpad accepted it |
+| Not uploaded, and it requires an `ansible-core` that the PPA has not published | Reports what it is waiting for, so that a later run builds it |
+| Not uploaded, and [ansible-documentation](https://github.com/ansible/ansible-documentation) is not tagged for it yet (only `ansible-core`, which includes files from there) | The same |
+| Uploaded | Reports how far Launchpad is with building it |
+| Published | Nothing |
 
-### `.github/workflows/{ansible-core,ansible,resolvelib}.yml`
+A run that succeeds means that every release is published or on its way, not that all of them are published. The run fails if a build fails, if Launchpad does not accept an upload (it sends the reason by email), if Launchpad could not build a package or has not published it within two days, if the documentation is not tagged within two days, or if nothing in `latest_builds/matrix.yml` provides the `ansible-core` that a release requires. It also fails if it could not read PyPI or one of the PPAs, but still takes care of the others. The job summary lists every release that is not published yet. To see that list without building anything:
 
-These files handle the respective builds.
+```bash
+LAUNCHPAD_PROJECT='~ansible' python3 latest_builds/latest_builds.py --dry-run
+```
+
+### `.github/workflows/{ansible-core,ansible}.yml` (`ansible-X`)
+
+Each of these builds and uploads one of the packages, using the workflows below.
+
+### `.github/workflows/build.yml` (`ansible-X`)
+
+This makes the source packages. From `ansible-15` on, it also builds, installs and tests each of them in a container of the Ubuntu release that it is for, and it never has access to the signing key, because it runs code from PyPI. Before `ansible-15`, it signs and uploads the packages as well.
+
+### `.github/workflows/upload.yml` (`ansible-15` and later)
+
+This signs the source packages and uploads them to Launchpad.
 
 ### Triggering Jobs Manually
 
-Manual runs of the `latest_builds.yml` workflow can be triggered via the GitHub Actions UI and manual runs of the specific branch / workflows can be triggered via the GitHub API. For more information about triggering jobs manually via the GitHub API; see the following example:
+`latest builds` can be started from the GitHub Actions UI at any time. It only starts the builds that are needed.
 
-```
-# First GET the workflows:
-
-% curl --location --request GET 'https://api.github.com/repos/ansible-community/ppa/actions/workflows'
-{
-  "total_count": 5,
-  "workflows": [
-    {
-      "id": 7276924,
-      "node_id": "MDg6V29ya2Zsb3c3Mjc2OTI0",
-      "name": "ansible-base",
-      "path": ".github/workflows/ansible-base.yml",
-      "state": "active",
-      "created_at": "2021-03-29T16:04:44.000Z",
-      "updated_at": "2021-03-29T16:04:44.000Z",
-      "url": "https://api.github.com/repos/ansible-community/ppa/actions/workflows/7276924",
-      "html_url": "https://github.com/ansible-community/ppa/blob/main/.github/workflows/ansible-base.yml",
-      "badge_url": "https://github.com/ansible-community/ppa/workflows/ansible-base/badge.svg"
-    },
-    {
-      "id": 7276925,
-      "node_id": "MDg6V29ya2Zsb3c3Mjc2OTI1",
-      "name": "ansible",
-      "path": ".github/workflows/ansible.yml",
-      "state": "active",
-      "created_at": "2021-03-29T16:04:44.000Z",
-      "updated_at": "2021-03-29T16:04:44.000Z",
-      "url": "https://api.github.com/repos/ansible-community/ppa/actions/workflows/7276925",
-      "html_url": "https://github.com/ansible-community/ppa/blob/main/.github/workflows/ansible.yml",
-      "badge_url": "https://github.com/ansible-community/ppa/workflows/ansible/badge.svg"
-    },
-    {
-      "id": 8751539,
-      "node_id": "MDg6V29ya2Zsb3c4NzUxNTM5",
-      "name": "resolvelib",
-      "path": ".github/workflows/resolvelib.yml",
-      "state": "active",
-      "created_at": "2021-05-04T03:28:11.000Z",
-      "updated_at": "2021-05-04T03:28:11.000Z",
-      "url": "https://api.github.com/repos/ansible-community/ppa/actions/workflows/8751539",
-      "html_url": "https://github.com/ansible-community/ppa/blob/main/.github/workflows/resolvelib.yml",
-      "badge_url": "https://github.com/ansible-community/ppa/workflows/resolvelib/badge.svg"
-    },
-    {
-      "id": 8751740,
-      "node_id": "MDg6V29ya2Zsb3c4NzUxNzQw",
-      "name": "ansible-core",
-      "path": ".github/workflows/ansible-core.yml",
-      "state": "active",
-      "created_at": "2021-05-04T03:46:52.000Z",
-      "updated_at": "2021-05-04T03:46:52.000Z",
-      "url": "https://api.github.com/repos/ansible-community/ppa/actions/workflows/8751740",
-      "html_url": "https://github.com/ansible-community/ppa/blob/main/.github/workflows/ansible-core.yml",
-      "badge_url": "https://github.com/ansible-community/ppa/workflows/ansible-core/badge.svg"
-    },
-    {
-      "id": 13724938,
-      "node_id": "W_kwDOFNAryM4A0W0K",
-      "name": "latest builds",
-      "path": ".github/workflows/latest_builds.yml",
-      "state": "active",
-      "created_at": "2021-09-30T21:15:42.000Z",
-      "updated_at": "2021-12-22T19:23:39.000Z",
-      "url": "https://api.github.com/repos/ansible-community/ppa/actions/workflows/13724938",
-      "html_url": "https://github.com/ansible-community/ppa/blob/main/.github/workflows/latest_builds.yml",
-      "badge_url": "https://github.com/ansible-community/ppa/workflows/latest%20builds/badge.svg"
-    }
-  ]
-}
-```
-
-Then (for example) to generate new 7.0.0-1ppa~jammy & 7.0.0-1ppa~kinetic builds for the ansible-7 PPA, you could make the following POST request. Note the 7276925 workflow ID used from the previous request to denote the ansible (.github/workflows/ansible.yml) workflow.
+To build something that it would not, start the workflow of that package on its branch with the [GitHub CLI](https://cli.github.com). The usual reason is a change to the packaging of a release that is already on Launchpad: it never accepts the same version twice, so the new build needs a higher `DEB_RELEASE`. For example, to build `ansible` 15.1.0 again for the `ansible-15` PPA:
 
 ```bash
-curl --location --request POST 'https://api.github.com/repos/ansible-community/ppa/actions/workflows/7276925/dispatches' \
---header 'Authorization: token ghp_ACTUAL_GITHUB_PAT_TOKEN_GOES_HERE' \
---header 'Content-Type: application/json' \
---data-raw '    {
-        "ref": "ansible-7",
-        "inputs": {
-            "DEB_DIST": "jammy kinetic",
-            "DEB_VERSION": "7.0.0",
-            "DEB_RELEASE": "1ppa",
-            "LAUNCHPAD_PROJECT": "~ansible",
-            "LAUNCHPAD_PPA": "ansible-7"
-        }
-    }'
+gh workflow run ansible.yml --repo ansible-community/ppa --ref ansible-15 \
+    -f DEB_DIST="resolute stonking" \
+    -f DEB_VERSION=15.1.0 \
+    -f DEB_RELEASE=2ppa \
+    -f LAUNCHPAD_PROJECT='~ansible' \
+    -f LAUNCHPAD_PPA=ansible-15
 ```
 
-### Post DATA Reference
-
-| Name | Description |
+| Input | Description |
 | --- | --- |
-| `ref` | Branch to use <br> Ex: `ansible-5` References https://github.com/ansible-community/ppa/tree/ansible-5 |
-| `DEB_DIST` | Ubuntu short code name <br> Ex: `impish` |
-| `DEB_VERSION` | Version <br> Ex: `5.3.0` |
-| `DEB_RELEASE` | Deb release number <br> Ex: `2ppa` |
-| `LAUNCHPAD_PROJECT` | Name of the Launchpad Project to use <br> Ex: `~ansible` would reference https://launchpad.net/~ansible |
-| `LAUNCHPAD_PPA` | Name of the PPA under the Launchpad Project to use <br> Ex: `ansible-5` with the `LAUNCHPAD_PROJECT` value of `~ansible` would reference https://launchpad.net/~ansible/+archive/ubuntu/ansible-5 |
+| `DEB_DIST` | Code names of the Ubuntu releases to build for, separated by spaces |
+| `DEB_VERSION` | Version on PyPI |
+| `DEB_RELEASE` | Counts our own builds of that version: `1ppa` (the default), `2ppa`, ... |
+| `LAUNCHPAD_PROJECT` | Launchpad user or team that has the PPA, including the `~` |
+| `LAUNCHPAD_PPA` | Name of the PPA |
 
 ## Lifecycle
 
@@ -234,96 +169,38 @@ High level general steps
 
 ### New versions
 
-Example of adding a new build: Ansible 8
+Using Ansible 15, which contains `ansible-core` 2.22, as the example:
 
-1. Create a new `ansible-8` branch based on the `ansible-7` branch
-    ```bash
-    git checkout -b ansible-8 ansible-7
-    ```
-1. Create a new `testing-ansible-8` PPA
-1. Based on the `ansible-core` / `ansible` requirements determine which versions of Ubuntu make sense and what other requirements you might need to provide
-    1. Check the release cycle for currently supported Ubuntu releases https://ubuntu.com/about/release-cycle
-    1. Check the provided `python3` versions https://packages.ubuntu.com/search?keywords=python3&searchon=names&exact=1&suite=all&section=all
-    1. Check the provided `resolvelib` versions https://packages.ubuntu.com/search?keywords=python3-resolvelib&searchon=names&exact=1&suite=all&section=all
-1. Use the version information to create an entry in the `latest_builds/matrix.yml`
-    ```
-    testing-ansible-8:  # name used for PPA unless launchpad_ppa is specified
-      github_branch: ansible-8
+1. Find out which Ubuntu releases can run it, by comparing the Python version and the dependencies that `ansible-core` requires on PyPI with what [Ubuntu provides](https://packages.ubuntu.com). Leave out releases that are [no longer supported](https://ubuntu.com/about/release-cycle).
+1. Create the `ansible-15` branch from the `ansible-14` branch, and on it, update the dependencies in `ansible-core/packaging/debian/control` to match those of `ansible-core`.
+1. Create the `testing-ansible-15` and `ansible-15` PPAs.
+1. On the `main` branch, add `ansible-15` to `.github/dependabot.yml`, and its first PPA to `latest_builds/matrix.yml`:
+    ```yaml
+    testing-ansible-15:  # name of the PPA, unless launchpad_ppa is set
+      github_branch: ansible-15  # the default is the name of the entry
       packages:
         - name: ansible-core
-          version_specifier_set: ">=2.15.0a,<2.16.0a"  # includes pre-releases
+          version_specifier_set: ">=2.22.0a,<2.23.0a"  # the "a" includes pre-releases
           dists:
-            - jammy
-            - kinetic
-            - lunar
+            - resolute
+            - stonking
         - name: ansible
-          version_specifier_set: ">=8.0.0a,<9.0.0a"  # includes pre-releases
+          version_specifier_set: ">=15.0.0a,<16.0.0a"
           dists:
-            - jammy
-            - kinetic
-            - lunar
+            - resolute
+            - stonking
     ```
-    For more information on the `version_specifier_set` see https://packaging.pypa.io/en/latest/specifiers.html
-1. Update the build matrix in https://github.com/ansible-community/ppa/issues/1
-1. Wait for the next scheduled run or manually kick off another build.
-1. Once the builds are completed successfully, add (or bump the version of an existing entry) for the `testing-ansible` PPA
-    ```
-    testing-ansible-ansible-8:
-      github_branch: ansible-8
-      launchpad_ppa: testing-ansible  # name used for the PPA
-      packages:
-        - name: ansible-core
-          version_specifier_set: ">=2.15.0a,<2.16.0a"
-          dists:
-            - jammy
-            - kinetic
-            - lunar
-        - name: ansible
-          version_specifier_set: ">=8.0.0a,<9.0.0a"
-          dists:
-            - jammy
-            - kinetic
-            - lunar
-    ```
-1. Once the testing (see [test/README.md](test/README.md) for an example) is completed, repeat the process for the non-testing PPAs
-    1. Create a new `ansible-8` PPA
-    1. Add / modify the appropriate entries to the `latest_builds/matrix.yml`
-        ```
-        ansible-8:
-          github_branch: ansible-8
-          packages:
-            - name: ansible-core
-              version_specifier_set: ">=2.15.0,<2.16.0"  # does not include pre-releases
-              dists:
-                - jammy
-                - kinetic
-                - lunar
-            - name: ansible
-              version_specifier_set: ">=8.0.0,<9.0.0"  # does not include pre-releases
-              dists:
-                - jammy
-                - kinetic
-                - lunar
-        ```
+    See https://packaging.pypa.io/en/latest/specifiers.html for more about `version_specifier_set`.
+1. Once those builds are published and tested (see [test/README.md](test/README.md) for an example), add the other PPAs in the same way:
 
-        ```
-        ansible-ansible-8:
-          github_branch: ansible-8
-          launchpad_ppa: ansible
-          packages:
-            - name: ansible-core
-              version_specifier_set: ">=2.15.0,<2.16.0"
-              dists:
-                - jammy
-                - kinetic
-                - lunar
-            - name: ansible
-              version_specifier_set: ">=8.0.0,<9.0.0"
-              dists:
-                - jammy
-                - kinetic
-                - lunar
-        ```
+    | Entry | `launchpad_ppa` | Versions | When |
+    | --- | --- | --- | --- |
+    | `testing-ansible-ansible-15` | `testing-ansible` | including pre-releases | after testing |
+    | `ansible-15` | | final releases only | any time, because it does nothing until there is one |
+    | `ansible-ansible-15` | `ansible` | final releases only | after the first final release is tested |
+
+    `testing-ansible` and `ansible` hold several major versions, but only one for each Ubuntu release. When an Ubuntu release moves to the new version, remove it from the entry that it was in.
+1. Update the version matrix in https://github.com/ansible-community/ppa/issues/1.
 
 ### Old versions
 
@@ -342,7 +219,6 @@ Previously, old PPAs / releases were left alone for archival purposes.
 | --- | --- | --- |
 | `DEBSIGN_KEYID` | Deb signing key ID | `4697549E1287BC6A1A481B98DE6FE1F1C7DBF004` |
 | `LAUNCHPAD_PROJECT` | Launchpad project name | `~ansible` |
-| `PAT` | GitHub PAT for starting additional workflows (only requires the `public_repo` scope) | `ghp_ACTUAL_GITHUB_PAT_TOKEN_GOES_HERE` |
 | `SIGNING_KEY` | Armored signing key | <pre>-----BEGIN PGP PRIVATE KEY BLOCK-----<br/><br/>xcaGBGFLvFkBEADQbd7DocOo9XzMo5PD<br/>RX4Nxw4UHWJGjzdBZgmKzk+vLuTR+Cr8<br/>...<br/>tTtohAGXcR9EYhHemdVrew==<br/>=4DaA<br/>-----END PGP PRIVATE KEY BLOCK-----</pre> |
 | `SIGNING_OWNERTRUST` | Import-able ownertrust string | `4697549E1287BC6A1A481B98DE6FE1F1C7DBF004:6:` |
 | `SIGNING_PASSPHRASE` | Signing key passphrase | `PASSPHRASE_USED_FOR_SIGNING_KEY` |
