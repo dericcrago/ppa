@@ -4,10 +4,6 @@ name: ansible-core
 on:
   workflow_dispatch:
     inputs:
-      DEB_ARCH:
-        default: amd64
-        required: true
-        type: string
       DEB_DIST:
         required: true
         type: string
@@ -25,11 +21,13 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: read
+
 jobs:
   call_build_workflow:
     uses: ./.github/workflows/build.yml
     with:
-      DEB_ARCH: ${{ github.event.inputs.DEB_ARCH }}
       DEB_DIST: ${{ github.event.inputs.DEB_DIST }}
       DEB_NAME: ${{ github.workflow }}
       DEB_RELEASE: ${{ github.event.inputs.DEB_RELEASE }}

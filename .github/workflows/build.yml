@@ -3,9 +3,6 @@ name: Build
 on:
   workflow_call:
     inputs:
-      DEB_ARCH:
-        required: true
-        type: string
       DEB_DIST:
         required: true
         type: string
@@ -34,15 +31,19 @@ on:
       SIGNING_OWNERTRUST:
         required: true
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build ${{ inputs.DEB_NAME }}
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.ref }}
+          persist-credentials: false
 
       - name: Remove existing Ansible installations
         run: ./.github/scripts/remove_existing_ansible.sh
@@ -65,7 +66,6 @@ jobs:
 
       - name: Build ${{ inputs.DEB_NAME }}
         env:
-          DEB_ARCH: ${{ inputs.DEB_ARCH }}
           DEB_DIST: ${{ inputs.DEB_DIST }}
           DEB_NAME: ${{ inputs.DEB_NAME }}
           DEB_RELEASE: ${{ inputs.DEB_RELEASE }}
