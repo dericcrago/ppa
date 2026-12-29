@@ -16,6 +16,12 @@ on:
       DEB_VERSION:
         required: true
         type: string
+      LAUNCHPAD_PROJECT:
+        required: true
+        type: string
+      LAUNCHPAD_PPA:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -43,6 +49,8 @@ jobs:
           DEB_NAME: ${{ inputs.DEB_NAME }}
           DEB_RELEASE: ${{ inputs.DEB_RELEASE }}
           DEB_VERSION: ${{ inputs.DEB_VERSION }}
+          LAUNCHPAD_PROJECT: ${{ inputs.LAUNCHPAD_PROJECT }}
+          LAUNCHPAD_PPA: ${{ inputs.LAUNCHPAD_PPA }}
         run: ./.github/scripts/build.sh
 
       - name: Keep the source packages for the upload job

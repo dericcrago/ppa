@@ -50,5 +50,6 @@ for DIST in ${DEB_DIST}; do
   debuild --no-lintian -S -us -uc || exit
   cd - || exit
 
+  "${HOME}"/work/ppa/ppa/.github/scripts/verify_package.sh "${DIST}" "${DIST}" || exit
   dcmd cp "${DIST}"/*_source.changes "${HOME}"/source_packages/ || exit
 done

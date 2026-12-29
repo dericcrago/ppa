@@ -32,6 +32,8 @@ jobs:
       DEB_NAME: ${{ github.workflow }}
       DEB_RELEASE: ${{ github.event.inputs.DEB_RELEASE }}
       DEB_VERSION: ${{ github.event.inputs.DEB_VERSION }}
+      LAUNCHPAD_PROJECT: ${{ github.event.inputs.LAUNCHPAD_PROJECT }}
+      LAUNCHPAD_PPA: ${{ github.event.inputs.LAUNCHPAD_PPA }}
 
   upload:
     needs: build
