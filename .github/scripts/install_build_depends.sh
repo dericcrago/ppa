@@ -10,7 +10,5 @@ sudo apt-get -y install \
     distro-info \
     pybuild-plugin-pyproject \
     python3 \
-    python3-pip \
     python3-setuptools \
-    python3-venv \
     wget

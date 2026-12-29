@@ -42,23 +42,9 @@ for DIST in ${DEB_DIST}; do
   cp -a "${HOME}"/work/ppa/ppa/"${DEB_NAME}"/packaging/debian ./
   envsubst < "${HOME}"/work/ppa/ppa/"${DEB_NAME}"/packaging/templates/changelog > ./debian/changelog
 
-  # include the examples and man1 if ansible-core
+  # include the default configuration files if ansible-core (latest_builds.py waits until this tag is there)
   if [[ "${DEB_NAME}" == "ansible-core" ]]; then
-    export DESCRIPTION='examples'
-    export ORIGIN='https://github.com/ansible/ansible-documentation'
-    wget -nv https://github.com/ansible/ansible-documentation/archive/refs/tags/v"${DEB_VERSION}".tar.gz -O - | tar -xzvf - --strip=1 ansible-documentation-"${DEB_VERSION}"/examples/{ansible.cfg,hosts} || exit
-    envsubst < "${HOME}"/work/ppa/ppa/"${DEB_NAME}"/packaging/templates/local-patch-header > ./debian/source/local-patch-header
-    EDITOR=/bin/true dpkg-source --commit . examples
-
-    export DESCRIPTION='man1'
-    export ORIGIN='https://github.com/ansible/ansible'
-    python3 -m venv "${HOME}"/work/.venv
-    source "${HOME}"/work/.venv/bin/activate
-    pip install --requirement requirements.txt docutils
-    packaging/cli-doc/build.py man --output-dir docs/man/man1
-    deactivate
-    envsubst < "${HOME}"/work/ppa/ppa/"${DEB_NAME}"/packaging/templates/local-patch-header > ./debian/source/local-patch-header
-    EDITOR=/bin/true dpkg-source --commit . man1
+    wget -nv -P debian/etc/ansible https://raw.githubusercontent.com/ansible/ansible-documentation/v"${DEB_VERSION}"/examples/{ansible.cfg,hosts} || exit
   fi
 
   debuild --no-lintian -S -k"${DEBSIGN_KEYID}" -p"${DEB_SIGN_PROGRAM}"
